@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="lv">
+<head>
+<meta charset="UTF-8">
+<title>Mini Hitman - Stealth Spēle</title>
+<style>
+  body {
+    background-color: #121212;
+    color: #ffffff;
+    font-family: Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100vh;
+    margin: 0;
+  }
+  canvas {
+    background-color: #1e1e1e;
+    border: 3px solid #444;
+    box-shadow: 0 0 20px rgba(0,0,0,0.8);
+  }
+  #ui {
+    margin-bottom: 10px;
+    text-align: center;
+  }
+  .controls {
+    font-size: 14px;
+    color: #aaa;
+    margin-top: 8px;
+  }
+</style>
+</head>
+<body>
+
+<div id="ui">
+  <h2 id="status">Mērķis: Likvidē sarkano mērķi!</h2>
+  <div class="controls">Kustība: <b>W A S D</b> vai <b>Bultiņas</b> | Pārlādēt līmeni: <b>R</b></div>
+</div>
+
+<canvas id="gameCanvas" width="600" height="400"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const statusText = document.getElementById('status');
+
+let player, target, exit, guards, walls, gameOver, targetEliminated;
+const keys = {};
+
+window.addEventListener('keydown', e => {
+  keys[e.key.toLowerCase()] = true;
+  if (e.key.toLowerCase() === 'r') initGame();
+});
+window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+
+function initGame() {
+  gameOver = false;
+  targetEliminated = false;
+  statusText.innerText = "Mērķis: Likvidē sarkano mērķi!";
+  statusText.style.color = "#ffffff";
+
+  player = { x: 50, y: 50, r: 12, speed: 3 };
+  target = { x: 520, y: 320, r: 14, alive: true };
+  exit = { x: 30, y: 330, w: 40, h: 40 };
+
+  walls = [
+    { x: 150, y: 0, w: 20, h: 250 },
+    { x: 300, y: 150, w: 20, h: 250 },
+    { x: 430, y: 0, w: 20, h: 220 }
+  ];
+
+  guards = [
+    { x: 230, y: 80, r: 12, vx: 0, vy: 2, minY: 60, maxY: 340, viewDist: 90 },
+    { x: 370, y: 300, r: 12, vx: 0, vy: -2.2, minY: 60, maxY: 340, viewDist: 90 },
+    { x: 490, y: 150, r: 12, vx: 1.8, vy: 0, minX: 470, maxX: 570, viewDist: 80 }
+  ];
+}
+
+function checkWallCollision(nx, ny, r) {
+  if (nx - r < 0 || nx + r > canvas.width || ny - r < 0 || ny + r > canvas.height) return true;
+  for (let w of walls) {
+    if (nx + r > w.x && nx - r < w.x + w.w && ny + r > w.y && ny - r < w.y + w.h) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function update() {
+  if (gameOver) return;
+
+  // Spēlētāja kustība
+  let dx = 0, dy = 0;
+  if (keys['w'] || keys['arrowup']) dy -= player.speed;
+  if (keys['s'] || keys['arrowdown']) dy += player.speed;
+  if (keys['a'] || keys['arrowleft']) dx -= player.speed;
+  if (keys['d'] || keys['arrowright']) dx += player.speed;
+
+  if (!checkWallCollision(player.x + dx, player.y, player.r)) player.x += dx;
+  if (!checkWallCollision(player.x, player.y + dy, player.r)) player.y += dy;
+
+  // Mērķa likvidēšana
+  if (target.alive) {
+    let dist = Math.hypot(player.x - target.x, player.y - target.y);
+    if (dist < player.r + target.r) {
+      target.alive = false;
+      targetEliminated = true;
+      statusText.innerText = "Mērķis likvidēts! Dodies uz zaļo izeju!";
+      statusText.style.color = "#4caf50";
+    }
+  }
+
+  // Izejas sasniegšana
+  if (targetEliminated &&
+      player.x > exit.x && player.x < exit.x + exit.w &&
+      player.y > exit.y && player.y < exit.y + exit.h) {
+    gameOver = true;
+    statusText.innerText = "MISIJA IZPILDIĪTA! Nospied R, lai spēlētu vēlreiz.";
+    statusText.style.color = "#00e676";
+  }
+
+  // Apsargu kustība un redzamība
+  for (let g of guards) {
+    g.x += g.vx;
+    g.y += g.vy;
+
+    if (g.vy !== 0 && (g.y < g.minY || g.y > g.maxY)) g.vy *= -1;
+    if (g.vx !== 0 && (g.x < g.minX || g.x > g.maxX)) g.vx *= -1;
+
+    let distToPlayer = Math.hypot(player.x - g.x, player.y - g.y);
+    if (distToPlayer < g.viewDist) {
+      // Pārbauda, vai siena neaizsedz skatu
+      let blocked = false;
+      for (let w of walls) {
+        if ((g.x < w.x && player.x > w.x + w.w) || (g.x > w.x + w.w && player.x < w.x)) {
+          blocked = true;
+        }
+      }
+      if (!blocked) {
+        gameOver = true;
+        statusText.innerText = "TEVI PAMANĪJA! Misija izgāzās. Nospied R.";
+        statusText.style.color = "#ff5252";
+      }
+    }
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Izeja
+  ctx.fillStyle = targetEliminated ? "rgba(76, 175, 80, 0.4)" : "rgba(100, 100, 100, 0.2)";
+  ctx.fillRect(exit.x, exit.y, exit.w, exit.h);
+  ctx.strokeStyle = targetEliminated ? "#4caf50" : "#555";
+  ctx.strokeRect(exit.x, exit.y, exit.w, exit.h);
+
+  // Sienas
+  ctx.fillStyle = "#555";
+  for (let w of walls) {
+    ctx.fillRect(w.x, w.y, w.w, w.h);
+  }
+
+  // Apsargu redzes zona un paši apsargi
+  for (let g of guards) {
+    ctx.beginPath();
+    ctx.arc(g.x, g.y, g.viewDist, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255, 235, 59, 0.12)";
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(g.x, g.y, g.r, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffeb3b";
+    ctx.fill();
+  }
+
+  // Mērķis
+  if (target.alive) {
+    ctx.beginPath();
+    ctx.arc(target.x, target.y, target.r, 0, Math.PI * 2);
+    ctx.fillStyle = "#f44336";
+    ctx.fill();
+  }
+
+  // Spēlētājs (Aģents)
+  ctx.beginPath();
+  ctx.arc(player.x, player.y, player.r, 0, Math.PI * 2);
+  ctx.fillStyle = "#2196f3";
+  ctx.fill();
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+initGame();
+loop();
+</script>
+
+</body>
+</html>
